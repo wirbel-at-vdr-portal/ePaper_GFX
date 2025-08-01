@@ -1,0 +1,367 @@
+#include <Arduino.h>
+#include <Adafruit_GFX.h>
+#include <stdint.h>
+
+class ePaper_GFX: public Adafruit_GFX {
+private:
+  uint8_t rst_pin, dc_pin, cs_pin, busy_pin, pwr_pin;
+  uint16_t width, height;
+
+
+  // basic functions
+  void BusyWait(void);
+  void Cmd(uint8_t command);
+  void Data(uint8_t data);
+  void SetMemoryArea(int x_start, int y_start, int x_end, int y_end);
+  void SetMemoryPointer(int x, int y);
+  void SetLut(uint8_t* lut);
+  void SetLut_by_host(uint8_t* lut);
+  void PowerSave(void);
+
+
+
+public:
+  /*
+   * e-Paper 	Arduino UNO 	Mega2560
+   * VCC       5V             5V
+   * GND       GND            GND
+   * DIN       D11            D51   MOSI
+   * CLK       D13            D52   SCK
+   * CS        D10            D10
+   * DC        D9             D9
+   * RST       D8             D8
+   * BUSY      D7             D7 
+   */
+  ePaper_GFX(uint8_t rst = 8, uint8_t dc = 9, uint8_t cs = 10, uint8_t busy = 7, uint8_t pwr = 6);
+  int Init(bool fast = true);
+  void Reset(void); /* wake up from PowerSave(); */
+
+  void ClearFrameMemory(uint8_t color);
+  void DisplayFrame(bool partial = false);
+  void SetFrameMemory(const uint8_t* buf, int x, int y, int w, int h, bool partial = false);
+  void SetFrameMemory(const uint8_t* buf, bool base = false);
+
+  void drawPixel(int16_t x, int16_t y, uint16_t color) {}
+};
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+//#include <ePaper_296_128.h>
+#include <SPI.h>
+
+
+// 296x128 = 37* 16byte = 591byte;
+
+#define DRIVER_OUTPUT_CONTROL  0x01
+#define DATA_ENTRY_MODE        0x11
+#define SWRESET                0x12
+#define DISPLAY_UPDATE_CONTROL 0x21
+
+
+ePaper_GFX::ePaper_GFX(uint8_t rst, uint8_t dc, uint8_t cs, uint8_t busy, uint8_t pwr) :
+  Adafruit_GFX(296, 128), rst_pin(rst), dc_pin(dc), cs_pin(cs), busy_pin(busy), pwr_pin(pwr),
+  width(128), height(296)
+{}
+
+int ePaper_GFX::Init(bool fast) {
+  pinMode(cs_pin  , OUTPUT);
+  pinMode(rst_pin , OUTPUT);
+  pinMode(dc_pin  , OUTPUT);
+  pinMode(busy_pin, INPUT );
+  pinMode(pwr_pin , OUTPUT);
+  digitalWrite(pwr_pin, 1);
+  SPI.begin();
+  SPI.beginTransaction(SPISettings(2000000, MSBFIRST, SPI_MODE0));
+
+  Reset();
+
+  // EPD hardware init start
+  BusyWait();
+  Cmd(SWRESET);
+  BusyWait();
+
+  Cmd(DRIVER_OUTPUT_CONTROL);
+  Data(0x27);
+  Data(0x01);
+  Data(0x00);
+
+  Cmd(DATA_ENTRY_MODE);
+  Data(0x03);
+
+  SetMemoryArea(0, 0, width-1, height-1);
+
+  if (fast) {
+     Cmd(0x3C); // BorderWavefrom
+     Data(0x05);
+     }
+
+  Cmd(DISPLAY_UPDATE_CONTROL);
+  Data(0x00);
+  Data(0x80);
+
+  SetMemoryPointer(0, 0);
+  BusyWait();
+
+  uint8_t WS_20_30[159] = {
+     0x80, 0x66, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x40, 0x00, 0x00, 0x00,
+     0x10, 0x66, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x20, 0x00, 0x00, 0x00,
+     0x80, 0x66, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x40, 0x00, 0x00, 0x00,
+     0x10, 0x66, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x20, 0x00, 0x00, 0x00,
+     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+     0x14, 0x08, 0x00, 0x00, 0x00, 0x00, 0x01,
+     0x0A, 0x0A, 0x00, 0x0A, 0x0A, 0x00, 0x01,
+     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+     0x14, 0x08, 0x00, 0x01, 0x00, 0x00, 0x01,
+     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01,
+     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+     0x44, 0x44, 0x44, 0x44, 0x44, 0x44, 0x00, 0x00, 0x00,
+     0x22, 0x17, 0x41, 0x00, 0x32, 0x36
+     };
+
+  uint8_t WF_FULL[159] = {
+     0x90, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, // VS L0   1.00S
+     0x60, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, // VS L1
+     0x90, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, // VS L2
+     0x60, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, // VS L3
+     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, // VS L4
+     0x19, 0x19, 0x00, 0x00, 0x00, 0x00, 0x00,                               // TP, SR, RP of Group0
+     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,                               // TP, SR, RP of Group1
+     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,                               // TP, SR, RP of Group2
+     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,                               // TP, SR, RP of Group3
+     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,                               // TP, SR, RP of Group4
+     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,                               // TP, SR, RP of Group5
+     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,                               // TP, SR, RP of Group6
+     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,                               // TP, SR, RP of Group7
+     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,                               // TP, SR, RP of Group8
+     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,                               // TP, SR, RP of Group9
+     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,                               // TP, SR, RP of Group10
+     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,                               // TP, SR, RP of Group11
+     0x24, 0x42, 0x22, 0x22, 0x23, 0x32, 0x00, 0x00, 0x00,                   // FR, XON
+     0x22, 0x17, 0x41, 0xAE, 0x32, 0x38,                                     // EOPT VGH VSH1 VSH2 VSL VCOM
+     };
+
+  SetLut_by_host(fast?WF_FULL:WS_20_30);
+  // EPD hardware init end
+
+  return 0;
+}
+
+
+void ePaper_GFX::SetFrameMemory(const uint8_t* buf, int x, int y, int w, int h, bool partial) {
+  int x_end;
+  int y_end;
+
+  if (buf == NULL || x < 0 || w < 0 || y < 0 || h < 0) return;
+
+  // x point must be the multiple of 8 or the last 3 bits will be ignored
+  x &= 0xF8;
+  w &= 0xF8;
+  if (x + w >= this->width)
+     x_end = this->width - 1;
+  else
+     x_end = x + w - 1;
+  if (y + h >= this->height)
+     y_end = this->height - 1;
+  else
+     y_end = y + h - 1;
+
+  if (partial) {
+     digitalWrite(rst_pin, LOW);
+     delay(2);
+     digitalWrite(rst_pin, HIGH);
+     delay(2);
+
+     uint8_t _WF_PARTIAL_2IN9[159] = {
+        0x00, 0x40, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0x80, 0x80, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0x40, 0x40, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0x00, 0x80, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0x0A, 0x00, 0x00, 0x00, 0x00, 0x00, 0x02,  
+        0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0x22, 0x22, 0x22, 0x22, 0x22, 0x22, 0x00, 0x00, 0x00,
+        0x22, 0x17, 0x41, 0xB0, 0x32, 0x36,
+        };
+   
+     SetLut(_WF_PARTIAL_2IN9);
+     Cmd(0x37); 
+     Data(0x00);  
+     Data(0x00);  
+     Data(0x00);  
+     Data(0x00); 
+     Data(0x00);     
+     Data(0x40);  
+     Data(0x00);  
+     Data(0x00);   
+     Data(0x00);  
+     Data(0x00);
+     Cmd(0x3C); //BorderWavefrom
+     Data(0x80);   
+     Cmd(0x22); 
+     Data(0xC0);   
+     Cmd(0x20); 
+     BusyWait();
+     }  
+   
+  SetMemoryArea(x, y, x_end, y_end);
+  SetMemoryPointer(x, y);
+  Cmd(0x24);
+  // send the image data
+  for(int j=0; j<y_end - y + 1; j++) {
+     for(int i=0; i<(x_end - x + 1) / 8; i++) {
+        Data(buf[i + j * (w / 8)]);
+        }
+    }
+}
+
+void ePaper_GFX::SetFrameMemory(const uint8_t* buf, bool base) {
+  SetMemoryArea(0, 0, width - 1, height - 1);
+  SetMemoryPointer(0, 0);
+  Cmd(0x24);
+  // send the image data
+  for(int i=0; i<width/8 * height; i++) {
+     Data(pgm_read_byte(&buf[i]));
+     }
+  if (base) {
+     Cmd(0x26);
+     // send the image data
+     for(int i=0; i<width/8 * height; i++) {
+        Data(pgm_read_byte(&buf[i]));
+        }
+     }
+}
+
+void ePaper_GFX::ClearFrameMemory(uint8_t color) {
+  SetMemoryArea(0, 0, width - 1, height - 1);
+  SetMemoryPointer(0, 0);
+  Cmd(0x24);
+  // send the color data
+  for(int i=0; i<width/8 * height; i++) {
+     Data(color);
+     }
+  Cmd(0x26);
+  // send the color data
+  for(int i=0; i<width/8 * height; i++) {
+     Data(color);
+     }
+}
+
+void ePaper_GFX::DisplayFrame(bool partial) {
+  Cmd(0x22);
+  Data(partial?0x0F:0xC7);
+  Cmd(0x20);
+  BusyWait();
+}
+
+
+
+
+
+
+void ePaper_GFX::Reset(void) {
+  digitalWrite(rst_pin, HIGH);
+  delay(20);  
+  digitalWrite(rst_pin, LOW); // module reset
+  delay(5);
+  digitalWrite(rst_pin, HIGH); 
+  delay(20);  
+}
+
+void ePaper_GFX::BusyWait(void) {
+  while(digitalRead(busy_pin) != LOW) delay(5);
+  delay(5);
+}
+
+void ePaper_GFX::Cmd(uint8_t command) {
+  digitalWrite(dc_pin, LOW);
+  digitalWrite(cs_pin, LOW);
+  SPI.transfer(command);
+  digitalWrite(cs_pin, HIGH);
+}
+
+void ePaper_GFX::Data(uint8_t data) {
+  digitalWrite(dc_pin, HIGH);
+  digitalWrite(cs_pin, LOW);
+  SPI.transfer(data);
+  digitalWrite(cs_pin, HIGH);
+}
+
+void ePaper_GFX::SetMemoryArea(int x_start, int y_start, int x_end, int y_end) {
+  // x point must be the multiple of 8 or the last 3 bits will be ignored
+  Cmd(0x44);
+  Data((x_start >> 3) & 0xFF);
+  Data((x_end   >> 3) & 0xFF);
+
+  Cmd(0x45);
+  Data( y_start       & 0xFF);
+  Data((y_start >> 8) & 0xFF);
+  Data( y_end         & 0xFF);
+  Data((y_end >> 8)   & 0xFF);
+}
+
+void ePaper_GFX::SetMemoryPointer(int x, int y) {
+  // x point must be the multiple of 8 or the last 3 bits will be ignored
+  Cmd(0x4E);
+  Data((x >> 3) & 0xFF);
+
+  Cmd(0x4F);
+  Data( y       & 0xFF);
+  Data((y >> 8) & 0xFF);
+  BusyWait();
+}
+
+void ePaper_GFX::SetLut(uint8_t* lut) {
+  Cmd(0x32);
+  for(uint8_t i=0; i<153; i++) 
+     Data(lut[i]); 
+  BusyWait();
+}
+
+void ePaper_GFX::SetLut_by_host(uint8_t* lut) {
+  SetLut((uint8_t*) lut);
+  Cmd(0x3f);
+  Data(*(lut+153));
+  Cmd(0x03);   // gate voltage
+  Data(*(lut+154));
+  Cmd(0x04);   // source voltage
+  Data(*(lut+155));   // VSH
+  Data(*(lut+156));   // VSH2
+  Data(*(lut+157));   // VSL
+  Cmd(0x2c);      // VCOM
+  Data(*(lut+158));
+}
+
+void ePaper_GFX::PowerSave(void) {
+  Cmd(0x10);
+  Data(0x01);
+}
+
